@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- New `password-env` and `password-file` attributes for reading passwords from
+  environment variables and files.
+
 ## [0.11] - 2026-09-13
 
 [0.11]: https://github.com/ccache/ccache-storage-http-cpp/releases/tag/v0.11

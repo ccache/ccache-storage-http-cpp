@@ -18,19 +18,30 @@
 
 namespace {
 
-static std::optional<std::string> read_bearer_token_file(const std::string& path)
+static std::optional<std::string> read_credential_file(const std::string& path,
+                                                       const std::string& description)
 {
   std::ifstream file(path, std::ios::binary);
   if (!file) {
-    LOG("Failed to open bearer token file \"" + path + "\"");
+    LOG("Failed to open " + description + " file \"" + path + "\"");
     return std::nullopt;
   }
 
-  std::string token((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   if (file.bad()) {
-    LOG("Failed to read bearer token file \"" + path + "\"");
+    LOG("Failed to read " + description + " file \"" + path + "\"");
     return std::nullopt;
   }
+  return contents;
+}
+
+static std::optional<std::string> read_bearer_token_file(const std::string& path)
+{
+  auto contents = read_credential_file(path, "bearer token");
+  if (!contents) {
+    return std::nullopt;
+  }
+  auto& token = *contents;
 
   auto not_space = [](unsigned char c) { return !std::isspace(c); };
   token.erase(token.begin(), std::find_if(token.begin(), token.end(), not_space));
@@ -40,7 +51,56 @@ static std::optional<std::string> read_bearer_token_file(const std::string& path
     LOG("Bearer token file \"" + path + "\" is empty after stripping whitespace");
     return std::nullopt;
   }
-  return token;
+  return contents;
+}
+
+static std::optional<std::string> read_password_file(const std::string& path)
+{
+  auto contents = read_credential_file(path, "password");
+  if (!contents) {
+    return std::nullopt;
+  }
+  auto& password = *contents;
+  if (password.find('\0') != std::string::npos) {
+    LOG("Password file \"" + path + "\" contains a NUL byte");
+    return std::nullopt;
+  }
+  if (!password.empty() && password.back() == '\n') {
+    password.pop_back();
+    if (!password.empty() && password.back() == '\r') {
+      password.pop_back();
+    }
+  }
+  return contents;
+}
+
+static void refresh_credential_file(const std::optional<std::string>& path,
+                                    const std::string& description,
+                                    std::optional<std::filesystem::file_time_type>& last_mtime,
+                                    std::optional<std::string>& credential,
+                                    std::optional<std::string> (*read_file)(const std::string&))
+{
+  if (!path) {
+    return;
+  }
+
+  std::error_code ec;
+  auto mtime = std::filesystem::last_write_time(*path, ec);
+  if (ec) {
+    last_mtime.reset();
+    LOG("Failed to stat " + description + " file \"" + *path + "\": " + ec.message());
+    return;
+  }
+
+  if (last_mtime && mtime == *last_mtime) {
+    return;
+  }
+  last_mtime = mtime;
+
+  auto contents = read_file(*path);
+  if (contents) {
+    credential = std::move(contents);
+  }
 }
 
 static std::string build_url(const Config& config, const std::string& hex_key)
@@ -90,7 +150,8 @@ static std::string build_url(const Config& config, const std::string& hex_key)
 StorageClient::StorageClient(uv_loop_t& loop, const Config& config)
   : _loop(loop),
     _config(config),
-    _bearer_token(config.bearer_token)
+    _bearer_token(config.bearer_token),
+    _password(config.password)
 {
 }
 
@@ -295,6 +356,9 @@ CURL* StorageClient::create_easy_handle(HttpRequest* request)
     return nullptr;
   }
 
+  refresh_password();
+  refresh_bearer_token();
+
   request->easy_handle = handle;
 
   curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, request->error_buf);
@@ -318,6 +382,10 @@ CURL* StorageClient::create_easy_handle(HttpRequest* request)
     curl_easy_setopt(handle, CURLOPT_CAPATH, _config.ssl_cert_dir->c_str());
   }
 
+  if (_password) {
+    curl_easy_setopt(handle, CURLOPT_PASSWORD, _password->c_str());
+  }
+
   if (_config.use_netrc) {
     curl_easy_setopt(handle, CURLOPT_NETRC, CURL_NETRC_OPTIONAL);
     if (_config.netrc_file) {
@@ -326,8 +394,6 @@ CURL* StorageClient::create_easy_handle(HttpRequest* request)
   }
 
   curl_slist* headers = nullptr;
-
-  refresh_bearer_token();
 
   if (_bearer_token) {
     std::string auth_header = "Authorization: Bearer " + *_bearer_token;
@@ -349,27 +415,17 @@ CURL* StorageClient::create_easy_handle(HttpRequest* request)
 
 void StorageClient::refresh_bearer_token()
 {
-  if (!_config.bearer_token_file) {
-    return;
-  }
+  refresh_credential_file(_config.bearer_token_file,
+                          "bearer token",
+                          _bearer_token_file_mtime,
+                          _bearer_token,
+                          read_bearer_token_file);
+}
 
-  std::error_code ec;
-  auto mtime = std::filesystem::last_write_time(*_config.bearer_token_file, ec);
-  if (ec) {
-    _bearer_token_file_mtime.reset();
-    LOG("Failed to stat bearer token file \"" + *_config.bearer_token_file + "\": " + ec.message());
-    return;
-  }
-
-  if (_bearer_token_file_mtime && mtime == *_bearer_token_file_mtime) {
-    return;
-  }
-  _bearer_token_file_mtime = mtime;
-
-  auto token = read_bearer_token_file(*_config.bearer_token_file);
-  if (token) {
-    _bearer_token = std::move(token);
-  }
+void StorageClient::refresh_password()
+{
+  refresh_credential_file(
+    _config.password_file, "password", _password_file_mtime, _password, read_password_file);
 }
 
 CurlSocketContext* StorageClient::create_socket_context(curl_socket_t sockfd)

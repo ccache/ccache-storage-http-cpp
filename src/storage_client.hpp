@@ -79,6 +79,7 @@ private:
   void check_multi_info();
   CURL* create_easy_handle(HttpRequest* request);
   void refresh_bearer_token();
+  void refresh_password();
   CurlSocketContext* create_socket_context(curl_socket_t sockfd);
   void destroy_socket_context(CurlSocketContext* ctx);
 
@@ -97,6 +98,8 @@ private:
   const Config& _config;
   std::optional<std::string> _bearer_token;
   std::optional<std::filesystem::file_time_type> _bearer_token_file_mtime;
+  std::optional<std::string> _password;
+  std::optional<std::filesystem::file_time_type> _password_file_mtime;
   CURLM* _multi_handle = nullptr;
   uv_timer_t _timeout_timer{};
   bool _shut_down = false;

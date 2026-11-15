@@ -30,6 +30,8 @@ struct Config
   std::vector<std::pair<std::string, std::string>> headers;
   bool use_netrc = false;
   std::optional<std::string> netrc_file;
+  std::optional<std::string> password;
+  std::optional<std::string> password_file;
 
   // TLS certificate store overrides from the environment.
   std::optional<std::string> ssl_cert_file;

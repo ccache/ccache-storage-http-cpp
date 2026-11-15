@@ -116,20 +116,33 @@ The helper supports the following custom attributes:
 - `@connection-pool-size`: Maximum number of connections. Defaults to 32 or the
   number of logical CPUs, whichever is higher.
 - `@header`: Custom HTTP headers (can be specified multiple times).
-- `@use-netrc`: Enable [netrc](https://everything.curl.dev/usingcurl/netrc.html) authentication.
-- `@netrc-file`: Path to custom [netrc](https://everything.curl.dev/usingcurl/netrc.html) file (implies `@use-netrc`).
 - `@layout`: Storage layout mode:
   - `subdirs` (default): First 2 hex chars as subdirectory
   - `flat`: All files in root directory
   - `bazel`: Bazel Remote Execution API compatible layout
+- `@netrc-file`: Path to custom
+  [netrc](https://everything.curl.dev/usingcurl/netrc.html) file (implies
+  `@use-netrc`).
+- `@password-env`: Name of an environment variable containing the password for
+  the username in the URL. Read once when the helper starts.
+- `@password-file`: File containing the password for the username in the URL.
+  The file is checked for changes before each request, so the password can be
+  rotated without restarting the helper. Cannot be combined with `@password-env`.
+- `@use-netrc`: Enable [netrc](https://everything.curl.dev/usingcurl/netrc.html)
+  authentication.
+
+Both `@password-env` and `@password-file` override a password in the URL.
 
 Examples:
 
 ```bash
-# Custom header
-export CCACHE_REMOTE_STORAGE="https://cache.example.com @header=Content-Type=application/octet-stream"
+# Password from an environment variable
+export CCACHE_REMOTE_STORAGE="https://user@cache.example.com @password-env=CACHE_PASSWORD"
 
-# Bearer token file
+# Password from a file
+export CCACHE_REMOTE_STORAGE="https://user@cache.example.com @password-file=/path/to/password"
+
+# Bearer token from a file
 export CCACHE_REMOTE_STORAGE="https://cache.example.com @bearer-token-file=/path/to/token"
 
 # Netrc authentication
@@ -137,6 +150,9 @@ export CCACHE_REMOTE_STORAGE="https://cache.example.com @use-netrc"
 
 # Custom netrc file
 export CCACHE_REMOTE_STORAGE="https://cache.example.com @netrc-file=/path/to/my-netrc"
+
+# Custom header
+export CCACHE_REMOTE_STORAGE="https://cache.example.com @header=Content-Type=application/octet-stream"
 ```
 
 ### Custom CA store

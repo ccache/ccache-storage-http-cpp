@@ -122,6 +122,12 @@ std::optional<Config> parse_config()
       } else {
         config.bearer_token_file = value_str;
       }
+    } else if (key_str == "password-env" || key_str == "password-file") {
+      if (key_str == "password-env") {
+        config.password = value_str; // Resolve the variable after validating attributes.
+      } else {
+        config.password_file = value_str;
+      }
     } else if (key_str == "connection-pool-size") {
       auto size = parse_int<long>(value_str);
       if (!size) {
@@ -156,6 +162,35 @@ std::optional<Config> parse_config()
       config.netrc_file = value_str;
     } else {
       config.diagnostics.push_back("warning: unknown attribute: " + key_str);
+    }
+  }
+
+  auto password_error = [&](const std::string& message) {
+    config.password.reset();
+    config.password_file.reset();
+    config.diagnostics.push_back("error: " + message);
+  };
+  if (config.password || config.password_file) {
+    if (config.password && config.password_file) {
+      password_error("password-env and password-file cannot be combined");
+    } else if (config.password) {
+      const auto name = *config.password;
+      const char* value = name.empty() ? nullptr : std::getenv(name.c_str());
+      if (!value) {
+        password_error("password-env variable is unset or its name is empty");
+      } else {
+        config.password = value;
+      }
+    } else if (config.password_file->empty()) {
+      password_error("password-file cannot be empty");
+    } else {
+      std::error_code ec;
+      auto path = std::filesystem::absolute(*config.password_file, ec);
+      if (ec) {
+        password_error("failed to resolve password-file: " + ec.message());
+      } else {
+        config.password_file = path.string();
+      }
     }
   }
 
