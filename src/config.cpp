@@ -89,6 +89,7 @@ std::optional<Config> parse_config()
     return std::nullopt;
   }
   size_t num_attr = *num_attr_val;
+  std::optional<std::string> bearer_token_env;
 
   for (size_t i = 0; i < num_attr; ++i) {
     std::string key_env = "CRSH_ATTR_KEY_" + std::to_string(i);
@@ -116,6 +117,8 @@ std::optional<Config> parse_config()
       } else {
         config.bearer_token = value_str;
       }
+    } else if (key_str == "bearer-token-env") {
+      bearer_token_env = value_str;
     } else if (key_str == "bearer-token-file") {
       if (value_str.empty()) {
         config.diagnostics.push_back("error: bearer-token-file cannot be empty");
@@ -190,6 +193,24 @@ std::optional<Config> parse_config()
         password_error("failed to resolve password-file: " + ec.message());
       } else {
         config.password_file = path.string();
+      }
+    }
+  }
+
+  if (bearer_token_env) {
+    config.bearer_token.reset();
+    if (config.bearer_token_file) {
+      config.bearer_token_file.reset();
+      config.diagnostics.push_back(
+        "error: bearer-token-env and bearer-token-file cannot be combined");
+    } else {
+      const char* value =
+        bearer_token_env->empty() ? nullptr : std::getenv(bearer_token_env->c_str());
+      if (!value || value[0] == '\0') {
+        config.diagnostics.push_back(
+          "error: bearer-token-env requires a variable name and a non-empty value");
+      } else {
+        config.bearer_token = value;
       }
     }
   }
